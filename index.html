@@ -272,6 +272,21 @@
         <option>15</option><option selected>25</option><option>45</option>
       </select>
     </div>
+    <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:10px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div>Sync online<small id="syncStatus">Not connected — tasks live only in this browser</small></div>
+      </div>
+      <div id="syncSetup" style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="tokenInput" type="password" placeholder="Paste GitHub token (gist scope)" autocomplete="off"
+          style="flex:1;min-width:180px;font-family:inherit;font-size:13.5px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);outline:none">
+        <button class="mini-btn primary" id="btnConnect">Connect</button>
+      </div>
+      <small id="syncHelp" style="color:var(--ink-soft);font-size:12px;line-height:1.5">Create a token at <a href="https://github.com/settings/tokens/new?scopes=gist&description=Stillwater+Sync" target="_blank" rel="noopener" style="color:var(--accent)">github.com/settings/tokens/new</a> (only the <b>gist</b> box checked), copy it, paste above. Your tasks then save to a private Gist on your account — open this app anywhere and connect with the same token to get your list.</small>
+      <div id="syncActions" style="display:none;gap:8px">
+        <button class="mini-btn" id="btnSyncNow">Sync now</button>
+        <button class="mini-btn danger" id="btnDisconnect">Disconnect</button>
+      </div>
+    </div>
     <div class="setting-row"><div>Clear completed tasks<small>Tidy up the Done list</small></div><button class="mini-btn danger" id="btnClearDone">Clear</button></div>
     <div style="margin-top:18px;text-align:right"><button class="mini-btn primary" id="settingsClose">Close</button></div>
   </div>
@@ -300,7 +315,7 @@ function load(){
     streak:{count:0,last:null}
   };
 }
-function save(){ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+function save(){ localStorage.setItem(LS_KEY, JSON.stringify(state)); schedulePush(); }
 function id(){ return Math.random().toString(36).slice(2,10); }
 
 let view = "today";
@@ -693,6 +708,107 @@ document.addEventListener("keydown",e=>{
   if(e.key==="f") startFocus();
   if(e.key==="Escape"&&sheet.classList.contains("on")) sheet.classList.remove("on");
 });
+
+/* ============ gist sync ============ */
+const TOKEN_KEY="stillwater.token", GIST_KEY="stillwater.gist", GIST_DESC="stillwater-sync";
+const getToken=()=>localStorage.getItem(TOKEN_KEY);
+let pushTimer=null, syncing=false;
+
+async function gh(path,opt={}){
+  const r=await fetch("https://api.github.com"+path,{
+    ...opt,
+    headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+getToken(),...(opt.headers||{})}
+  });
+  if(!r.ok){
+    if(r.status===401) throw new Error("Token invalid or expired");
+    throw new Error("GitHub error "+r.status);
+  }
+  return r.status===204? null : r.json();
+}
+function persistLocal(){ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+
+async function connectSync(tok){
+  localStorage.setItem(TOKEN_KEY,tok);
+  setSyncStatus("Connecting…");
+  try{
+    const gists=await gh("/gists?per_page=100");
+    let g=gists.find(x=>x.description===GIST_DESC && x.files && x.files["stillwater.json"]);
+    if(g){
+      localStorage.setItem(GIST_KEY,g.id);
+      await pullRemote(true);
+      toast("Connected — pulled your synced list");
+    }else{
+      state.savedAt=Date.now(); persistLocal();
+      g=await gh("/gists",{method:"POST",body:JSON.stringify({
+        description:GIST_DESC, public:false,
+        files:{"stillwater.json":{content:JSON.stringify(state)}}
+      })});
+      localStorage.setItem(GIST_KEY,g.id);
+      toast("Connected — sync is on");
+    }
+    updateSyncUI();
+  }catch(e){
+    localStorage.removeItem(TOKEN_KEY);
+    setSyncStatus("Not connected — "+e.message);
+    toast("Couldn't connect: "+e.message);
+  }
+}
+async function pullRemote(force){
+  const gid=localStorage.getItem(GIST_KEY);
+  if(!getToken()||!gid) return;
+  const g=await gh("/gists/"+gid);
+  const remote=JSON.parse(g.files["stillwater.json"].content);
+  if(force || (remote.savedAt||0)>(state.savedAt||0)){
+    state=remote; persistLocal(); applyTheme(); render();
+  }
+}
+async function pushRemote(){
+  const gid=localStorage.getItem(GIST_KEY);
+  if(!getToken()||!gid||syncing) return;
+  syncing=true;
+  try{
+    state.savedAt=Date.now(); persistLocal();
+    await gh("/gists/"+gid,{method:"PATCH",body:JSON.stringify({
+      files:{"stillwater.json":{content:JSON.stringify(state)}}
+    })});
+    setSyncStatus("Synced · "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}));
+  }catch(e){
+    setSyncStatus("Sync failed — "+e.message);
+  }finally{ syncing=false; }
+}
+function schedulePush(){
+  if(!getToken()||!localStorage.getItem(GIST_KEY)) return;
+  clearTimeout(pushTimer);
+  pushTimer=setTimeout(pushRemote,2500);
+}
+function setSyncStatus(msg){ const el=$("#syncStatus"); if(el) el.textContent=msg; }
+function updateSyncUI(){
+  const on=!!(getToken()&&localStorage.getItem(GIST_KEY));
+  $("#syncSetup").style.display=on?"none":"flex";
+  $("#syncHelp").style.display=on?"none":"block";
+  $("#syncActions").style.display=on?"flex":"none";
+  if(on) setSyncStatus("Connected — saves to a private Gist on your GitHub");
+  else setSyncStatus("Not connected — tasks live only in this browser");
+}
+$("#btnConnect").onclick=()=>{
+  const tok=$("#tokenInput").value.trim();
+  if(!tok){toast("Paste your token first");return;}
+  $("#tokenInput").value="";
+  connectSync(tok);
+};
+$("#btnSyncNow").onclick=async()=>{
+  setSyncStatus("Syncing…");
+  try{ await pullRemote(false); await pushRemote(); toast("Synced ✓"); }
+  catch(e){ setSyncStatus("Sync failed — "+e.message); toast("Sync failed"); }
+};
+$("#btnDisconnect").onclick=()=>{
+  localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(GIST_KEY);
+  updateSyncUI(); toast("Sync disconnected — data stays on this device");
+};
+updateSyncUI();
+if(getToken()&&localStorage.getItem(GIST_KEY)){
+  pullRemote(false).then(()=>setSyncStatus("Synced · up to date")).catch(e=>setSyncStatus("Offline — will sync when possible"));
+}
 
 /* streak decay check */
 (function(){
