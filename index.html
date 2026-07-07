@@ -212,6 +212,10 @@
         <svg width="44" height="44"><circle class="ring-bg" cx="22" cy="22" r="18" fill="none" stroke-width="4"/><circle class="ring-fg" id="ringFg" cx="22" cy="22" r="18" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="113" stroke-dashoffset="113"/></svg>
         <div class="ring-label" id="ringLabel">0%</div>
       </div>
+      <button class="icon-btn" id="themeBtn" title="Toggle dark mode" aria-label="Toggle dark mode">
+        <svg id="iconMoon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <svg id="iconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+      </button>
       <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -305,13 +309,14 @@ function load(){
     const s = JSON.parse(localStorage.getItem(LS_KEY));
     if(s && Array.isArray(s.tasks)) return s;
   }catch(e){}
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   return {
     tasks:[
       {id:id(),title:"Tap the circle to check me off",due:todayStr(),starred:true,done:false,subs:[],created:Date.now()},
       {id:id(),title:"Tap a task to open it — add tiny steps to make starting easier",due:todayStr(),starred:false,done:false,subs:[{t:"like this",d:false}],created:Date.now()},
       {id:id(),title:"Try “Focus on one thing” at the bottom when you feel scattered",due:todayStr(),starred:false,done:false,subs:[],created:Date.now()}
     ],
-    settings:{dark:false,motion:true,pomo:25},
+    settings:{dark:prefersDark,motion:true,pomo:25},
     streak:{count:0,last:null}
   };
 }
@@ -693,7 +698,10 @@ $("#btnClearDone").onclick=()=>{state.tasks=state.tasks.filter(t=>!t.done);rende
 function applyTheme(){
   document.documentElement.dataset.theme = state.settings.dark?"dark":"light";
   document.documentElement.dataset.motion = state.settings.motion?"on":"off";
+  const moon=$("#iconMoon"), sun=$("#iconSun");
+  if(moon&&sun){ moon.style.display=state.settings.dark?"none":"block"; sun.style.display=state.settings.dark?"block":"none"; }
 }
+$("#themeBtn").onclick=()=>{ state.settings.dark=!state.settings.dark; applyTheme(); save(); };
 
 /* ============ keyboard shortcuts ============ */
 document.addEventListener("keydown",e=>{
